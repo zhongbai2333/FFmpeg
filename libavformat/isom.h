@@ -45,7 +45,21 @@ extern const AVCodecTag ff_codec_movaudio_tags[];
 extern const AVCodecTag ff_codec_movsubtitle_tags[];
 extern const AVCodecTag ff_codec_movdata_tags[];
 
-int ff_mov_iso639_to_lang(const char lang[4], int mp4);
+#define MOV_LANG_UND 0x55c4 /* packed "und" */
+
+/**
+ * Pack a lowercase ISO 639-1 or ISO 639-2 code as ISO 639-2/T.
+ *
+ * @return the packed 15-bit code, or -1 if the input cannot be packed.
+ */
+int ff_mov_pack_lang(const char lang[4]);
+
+/**
+ * Map a Macintosh or packed language code to ISO 639-2/B when known.
+ *
+ * @param to receives the null-terminated three-letter code, or an empty string.
+ * @return 1 if the code was mapped or unpacked, or 0 otherwise.
+ */
 int ff_mov_lang_to_iso639(unsigned code, char to[4]);
 
 #define FF_AMR_CONFIG_ATOM_SIZE 17
@@ -166,9 +180,8 @@ typedef struct MOVFragmentStreamInfo {
     int64_t first_tfra_pts;
     int64_t tfdt_dts;
     int64_t next_trun_dts;
-    // Index of the first sample/trun in the fragment.
+    // Index of the first sample in the fragment.
     int index_base;
-    int index_entry;
     MOVEncryptionIndex *encryption_index;
     int stsd_id; // current fragment stsd_id
 } MOVFragmentStreamInfo;
@@ -243,6 +256,7 @@ typedef struct MOVStreamContext {
     int time_scale;
     int64_t time_offset;  ///< time offset of the edit list entries
     int64_t min_corrected_pts;  ///< minimum Composition time shown by the edits excluding empty edits.
+    int stbl_index_entries; ///< initial index entries, after applying edits
     int current_sample;
     int64_t current_index;
     MOVIndexRange* index_ranges;
@@ -279,6 +293,7 @@ typedef struct MOVStreamContext {
     int *open_key_samples;
     int open_key_samples_count;
     uint32_t min_sample_duration;
+    int stored_time_scale; ///< best_fit_ts: time scale the sample table was moved from, 0 if it was not
 
     int nb_frames_for_fps;
     int64_t duration_for_fps;
@@ -313,6 +328,9 @@ typedef struct MOVStreamContext {
     struct {
         struct AVAESCTR* aes_ctr;
         struct AVAES *aes_ctx;
+        MOVFragmentStreamInfo **sample_frags; ///< fragment of each indexed sample
+        unsigned int sample_frags_allocated_size;
+        int default_is_protected;
         unsigned int per_sample_iv_size;  // Either 0, 8, or 16.
         AVEncryptionInfo *default_encrypted_sample;
         MOVEncryptionIndex *encryption_index;
@@ -394,6 +412,7 @@ typedef struct MOVContext {
     unsigned int nb_chapter_tracks;
     int use_absolute_path;
     int ignore_editlist;
+    int best_fit_ts;
     int advanced_editlist;
     int advanced_editlist_autodisabled;
     int ignore_chapters;

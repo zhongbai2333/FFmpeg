@@ -1397,6 +1397,8 @@ static int parse_packet(AVFormatContext *s, AVPacket *pkt,
         out_pkt->dts          = sti->parser->dts;
         out_pkt->pos          = sti->parser->pos;
         out_pkt->flags       |= pkt->flags & (AV_PKT_FLAG_DISCARD | AV_PKT_FLAG_CORRUPT);
+        if (sti->parser->flags & PARSER_FLAG_COMPLETE_FRAMES)
+            out_pkt->flags   |= pkt->flags & (AV_PKT_FLAG_DISPOSABLE);
 
         if (sti->need_parsing == AVSTREAM_PARSE_FULL_RAW)
             out_pkt->pos = sti->parser->frame_offset;
@@ -2939,8 +2941,12 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options)
         /* NOTE: A new stream can be added there if no header in file
          * (AVFMTCTX_NOHEADER). */
         ret = read_frame_internal(ic, pkt1);
-        if (ret == AVERROR(EAGAIN))
+        if (ret == AVERROR(EAGAIN)) {
+            if ((ic->flags & AVFMT_FLAG_NONBLOCK) &&
+                !strcmp(ic->iformat->name, "avfoundation"))
+                av_usleep(1000);
             continue;
+        }
 
         if (ret < 0) {
             /* EOF or error*/
